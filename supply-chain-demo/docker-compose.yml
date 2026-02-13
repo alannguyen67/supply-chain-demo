@@ -1,0 +1,64 @@
+# Supply Chain Demo + Open WebUI Setup
+# =====================================
+# This sets up:
+# 1. Open WebUI (chat interface)
+# 2. Python environment with your supply chain data
+# 3. PostgreSQL database (instead of Databricks for local testing)
+
+version: '3.8'
+
+services:
+  # PostgreSQL Database (replaces Databricks for local dev)
+  postgres:
+    image: postgres:15
+    container_name: supply_chain_db
+    environment:
+      POSTGRES_DB: supply_chain
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: changeme123
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init_db.sql:/docker-entrypoint-initdb.d/init_db.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Open WebUI (Chat Interface)
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: open_webui
+    ports:
+      - "3000:8080"
+    environment:
+      - OLLAMA_BASE_URL=http://host.docker.internal:11434  # If using local Ollama
+      - WEBUI_SECRET_KEY=your-secret-key-change-this
+    volumes:
+      - open_webui_data:/app/backend/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  # Python API Service (for agent to query supply chain data)
+  supply_chain_api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: supply_chain_api
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://admin:changeme123@postgres:5432/supply_chain
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./api:/app
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+
+volumes:
+  postgres_data:
+  open_webui_data:
